@@ -803,9 +803,20 @@ defmodule Membrane.MP4.Muxer.CMAF do
 
     other_input_pads = state.input_groups[output_pad] -- [pad]
 
-    ctx.pads
-    |> Map.take(other_input_pads)
-    |> Enum.all?(fn {_pad, data} -> data.stream_format != nil end)
+    # Check that other pads have received stream_format (in ctx)
+    pads_have_stream_format =
+      ctx.pads
+      |> Map.take(other_input_pads)
+      |> Enum.all?(fn {_pad, data} -> data.stream_format != nil end)
+
+    # Also check that tracks have been created in state (fixes race condition
+    # where ctx.pads is updated before handle_stream_format callbacks complete)
+    tracks_have_been_created =
+      state.pad_to_track_data
+      |> Map.take(other_input_pads)
+      |> Enum.all?(fn {_pad, track_data} -> track_data.track != nil end)
+
+    pads_have_stream_format and tracks_have_been_created
   end
 
   defp video?(stream_format),
