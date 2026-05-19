@@ -411,6 +411,48 @@ defmodule Membrane.MP4.Muxer.CMAF do
     end
   end
 
+  @impl true
+  def handle_terminate_request(ctx, state) do
+    # Force-flush whatever samples are buffered when the pipeline asks us
+    # to shut down. Without this, a graceful terminate (e.g. triggered by
+    # an upstream `:stream_deleted` notification) drops the final segment
+    # on the floor, leaving sinks downstream with no data to finalize.
+    state =
+      Enum.reduce(state.pad_to_track_data, state, fn {pad, track_data}, state ->
+        case track_data.buffer_awaiting_duration do
+          nil ->
+            state
+
+          sample ->
+            queue = Map.fetch!(state.sample_queues, pad)
+
+            duration =
+              case SamplesQueue.last_sample(queue) do
+                %Buffer{metadata: %{duration: d}} -> d
+                _ -> Map.get(sample.metadata, :duration, 0)
+              end
+
+            sample = %Buffer{sample | metadata: Map.put(sample.metadata, :duration, duration)}
+            queue = SamplesQueue.force_push(queue, sample)
+            put_in(state, [:sample_queues, pad], queue)
+        end
+      end)
+
+    end_of_streams = generate_output_end_of_streams(ctx)
+
+    actions =
+      case SegmentHelper.take_all_samples(state) do
+        {:segment, segment, _state} when map_size(segment) > 0 ->
+          {buffers, _state} = generate_segment_actions(segment, ctx, state)
+          buffers ++ end_of_streams
+
+        _ ->
+          end_of_streams
+      end
+
+    {actions ++ [terminate: :normal], state}
+  end
+
   defp prepare_input_groups(input_pads, output_pads, ctx) do
     available_tracks = Enum.map(input_pads, fn Pad.ref(:input, id) -> id end)
 
