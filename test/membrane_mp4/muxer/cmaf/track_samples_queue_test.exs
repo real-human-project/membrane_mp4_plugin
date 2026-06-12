@@ -297,4 +297,11 @@ defmodule Membrane.MP4.Muxer.CMAF.TrackSamplesQueueTest do
       assert queue.target_samples == [buf3]
     end
   end
+
+  describe "last_sample/1 should" do
+    test "return nil for a queue that never collected a sample" do
+      assert Queue.last_sample(%Queue{collectable?: false, target_samples: [], excess_samples: []}) ==
+               nil
+    end
+  end
 end

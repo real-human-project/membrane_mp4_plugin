@@ -323,6 +323,8 @@ defmodule Membrane.MP4.Muxer.CMAF.TrackSamplesQueue do
   def last_sample(%__MODULE__{collectable?: true, excess_samples: [last_sample | _rest]}),
     do: last_sample
 
+  def last_sample(%__MODULE__{target_samples: [], excess_samples: []}), do: nil
+
   @compile {:inline, duration_from_sample: 1}
   defp duration_from_sample(sample), do: Ratio.to_float(sample.dts) + sample.metadata.duration
 
