@@ -100,6 +100,91 @@ defmodule Membrane.MP4.Muxer.CMAF.IntegrationTest do
     :ok = Testing.Pipeline.terminate(pipeline)
   end
 
+  # Regression: when an RTMP publisher disconnects while the video track queue is starved
+  # (stream format received, zero buffers delivered before EOS), generate_end_of_stream_segment/4
+  # used to crash the muxer with BadMapError, dereferencing the nil buffer_awaiting_duration of the
+  # fully starved pad. The comprehension now skips pads with no awaiting buffer.
+  test "pipeline finishes cleanly when one track sends stream format but zero buffers" do
+    # Minimal valid AVC1 DCR: version=1, profile=100 (High), compatibility=0, level=30
+    dcr = <<1, 100, 0, 30, 0xFF, 0xE1, 0x00, 0x00, 0x01, 0x00, 0x00>>
+
+    video_stream_format = %Membrane.H264{
+      stream_structure: {:avc1, dcr},
+      alignment: :au,
+      width: 320,
+      height: 240
+    }
+
+    structure = [
+      child(:audio_source, %Membrane.File.Source{location: "test/fixtures/in_audio.aac"})
+      |> child(:audio_parser, %Membrane.AAC.Parser{out_encapsulation: :none, output_config: :esds}),
+      child(:video_source, %Membrane.Testing.Source{
+        stream_format: video_stream_format,
+        output: []
+      }),
+      child(:cmaf, %Membrane.MP4.Muxer.CMAF{
+        segment_min_duration: Time.seconds(2)
+      })
+      |> child(:sink, Membrane.Testing.Sink),
+      get_child(:audio_parser) |> get_child(:cmaf),
+      get_child(:video_source) |> get_child(:cmaf)
+    ]
+
+    pipeline = Testing.Pipeline.start_link_supervised!(spec: structure)
+
+    assert_sink_buffer(pipeline, :sink, %Membrane.Buffer{payload: payload})
+    assert byte_size(payload) > 0
+    assert_end_of_stream(pipeline, :sink)
+
+    :ok = Testing.Pipeline.terminate(pipeline)
+  end
+
+  # Regression: a track that delivers exactly one buffer before EOS holds that buffer as
+  # buffer_awaiting_duration with an empty sample queue, so generate_end_of_stream_segment/4 reaches
+  # SamplesQueue.last_sample/1 on the empty queue. Before the nil clause that raised
+  # FunctionClauseError; the case now falls back to the awaiting sample's own duration.
+  test "pipeline finishes cleanly when one track sends a single buffer before eos" do
+    # Minimal valid AVC1 DCR: version=1, profile=100 (High), compatibility=0, level=30
+    dcr = <<1, 100, 0, 30, 0xFF, 0xE1, 0x00, 0x00, 0x01, 0x00, 0x00>>
+
+    video_stream_format = %Membrane.H264{
+      stream_structure: {:avc1, dcr},
+      alignment: :au,
+      width: 320,
+      height: 240
+    }
+
+    video_buffer = %Membrane.Buffer{
+      payload: <<0, 0, 0, 1, 9, 0>>,
+      pts: 0,
+      dts: 0,
+      metadata: %{h264: %{key_frame?: true}}
+    }
+
+    structure = [
+      child(:audio_source, %Membrane.File.Source{location: "test/fixtures/in_audio.aac"})
+      |> child(:audio_parser, %Membrane.AAC.Parser{out_encapsulation: :none, output_config: :esds}),
+      child(:video_source, %Membrane.Testing.Source{
+        stream_format: video_stream_format,
+        output: [video_buffer]
+      }),
+      child(:cmaf, %Membrane.MP4.Muxer.CMAF{
+        segment_min_duration: Time.seconds(2)
+      })
+      |> child(:sink, Membrane.Testing.Sink),
+      get_child(:audio_parser) |> get_child(:cmaf),
+      get_child(:video_source) |> get_child(:cmaf)
+    ]
+
+    pipeline = Testing.Pipeline.start_link_supervised!(spec: structure)
+
+    assert_sink_buffer(pipeline, :sink, %Membrane.Buffer{payload: payload})
+    assert byte_size(payload) > 0
+    assert_end_of_stream(pipeline, :sink)
+
+    :ok = Testing.Pipeline.terminate(pipeline)
+  end
+
   test "synchronized audio and video" do
     structure = [
       child(:cmaf, %Membrane.MP4.Muxer.CMAF{
