@@ -139,6 +139,12 @@ defmodule Membrane.MP4.Track do
     {hevc, map}
   end
 
+  def get_encoding_info(%__MODULE__{
+        stream_format: %Membrane.Opus{channels: channels}
+      }) do
+    {:Opus, %{channels: channels}}
+  end
+
   def get_encoding_info(_unknown), do: nil
 
   defp get_timescale(stream_format) do
