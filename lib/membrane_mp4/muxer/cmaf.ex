@@ -392,8 +392,6 @@ defmodule Membrane.MP4.Muxer.CMAF do
 
   @impl true
   def handle_end_of_stream(Pad.ref(:input, _track_id) = pad, ctx, state) do
-    cache = Map.fetch!(state.sample_queues, pad)
-
     input_pads = Map.keys(state.input_to_output_pad) -- [pad]
 
     processing_finished? =
@@ -402,50 +400,12 @@ defmodule Membrane.MP4.Muxer.CMAF do
       |> Map.values()
       |> Enum.all?(& &1.end_of_stream?)
 
-    if SamplesQueue.empty?(cache) and processing_finished? do
-      end_of_streams = generate_output_end_of_streams(ctx)
-
-      {end_of_streams, state}
-    else
-      generate_end_of_stream_segment(processing_finished?, pad, ctx, state)
-    end
+    generate_end_of_stream_segment(processing_finished?, pad, ctx, state)
   end
 
   @impl true
   def handle_terminate_request(ctx, state) do
-    state =
-      Enum.reduce(state.pad_to_track_data, state, fn {pad, track_data}, state ->
-        case track_data.buffer_awaiting_duration do
-          nil ->
-            state
-
-          sample ->
-            queue = Map.fetch!(state.sample_queues, pad)
-
-            duration =
-              case SamplesQueue.last_sample(queue) do
-                %Buffer{metadata: %{duration: d}} -> d
-                _ -> Map.get(sample.metadata, :duration, 0)
-              end
-
-            sample = %Buffer{sample | metadata: Map.put(sample.metadata, :duration, duration)}
-            queue = SamplesQueue.force_push(queue, sample)
-            put_in(state, [:sample_queues, pad], queue)
-        end
-      end)
-
-    end_of_streams = generate_output_end_of_streams(ctx)
-
-    actions =
-      case SegmentHelper.take_all_samples(state) do
-        {:segment, segment, _state} when map_size(segment) > 0 ->
-          {buffers, _state} = generate_segment_actions(segment, ctx, state)
-          buffers ++ end_of_streams
-
-        _ ->
-          end_of_streams
-      end
-
+    {actions, state} = generate_end_of_stream_segment(true, nil, ctx, state)
     {actions ++ [terminate: :normal], state}
   end
 
@@ -535,7 +495,10 @@ defmodule Membrane.MP4.Muxer.CMAF do
           sample = %Buffer{sample | metadata: sample_metadata}
 
           queue = SamplesQueue.force_push(queue, sample)
-          put_in(state, [:sample_queues, pad], queue)
+
+          state
+          |> put_in([:sample_queues, pad], queue)
+          |> put_in([:pad_to_track_data, pad, :buffer_awaiting_duration], nil)
       end
 
     end_of_streams = generate_output_end_of_streams(ctx)
@@ -546,7 +509,7 @@ defmodule Membrane.MP4.Muxer.CMAF do
 
         {buffers ++ end_of_streams, state}
 
-      {:segment, _segment, state} ->
+      {:no_segment, state} ->
         {end_of_streams, state}
     end
   end

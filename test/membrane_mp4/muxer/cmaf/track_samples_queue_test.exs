@@ -318,13 +318,24 @@ defmodule Membrane.MP4.Muxer.CMAF.TrackSamplesQueueTest do
 
   test "last_sample returns the latest excess sample before collection" do
     samples = Enum.map(0..3, &with_keyframe_buffer(dts: &1, duration: 1, keyframe?: &1 == 0))
-    queue = Enum.reduce(samples, empty_video_queue(DurationRange.new(2)), &Queue.push_until_target(&2, &1, 0))
+
+    queue =
+      Enum.reduce(
+        samples,
+        empty_video_queue(DurationRange.new(2)),
+        &Queue.push_until_target(&2, &1, 0)
+      )
+
     assert Queue.last_sample(queue) == List.last(samples)
   end
 
   describe "last_sample/1 should" do
     test "return nil for a queue that never collected a sample" do
-      assert Queue.last_sample(%Queue{collectable?: false, target_samples: [], excess_samples: []}) ==
+      assert Queue.last_sample(%Queue{
+               collectable?: false,
+               target_samples: [],
+               excess_samples: []
+             }) ==
                nil
     end
   end

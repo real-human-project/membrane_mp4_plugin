@@ -25,10 +25,18 @@ defmodule Membrane.MP4.Muxer.CMAF.TrackSamplesQueue do
   Force pushes the sample into the queue ignoring any durations.
   """
   @spec force_push(t(), Membrane.Buffer.t()) :: t()
-  def force_push(%__MODULE__{collectable?: false} = queue, sample) do
+  def force_push(%__MODULE__{collectable?: false, excess_samples: []} = queue, sample) do
     %__MODULE__{
       queue
       | target_samples: [sample | queue.target_samples],
+        collected_samples_duration: queue.collected_samples_duration + sample.metadata.duration
+    }
+  end
+
+  def force_push(%__MODULE__{collectable?: false} = queue, sample) do
+    %__MODULE__{
+      queue
+      | excess_samples: [sample | queue.excess_samples],
         collected_samples_duration: queue.collected_samples_duration + sample.metadata.duration
     }
   end
@@ -310,6 +318,9 @@ defmodule Membrane.MP4.Muxer.CMAF.TrackSamplesQueue do
   Returns the most recenlty pushed sample.
   """
   @spec last_sample(t()) :: Membrane.Buffer.t() | nil
+  def last_sample(%__MODULE__{collectable?: false, excess_samples: [last_sample | _rest]}),
+    do: last_sample
+
   def last_sample(%__MODULE__{collectable?: false, target_samples: [last_sample | _rest]}),
     do: last_sample
 

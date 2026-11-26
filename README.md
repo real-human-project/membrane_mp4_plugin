@@ -32,6 +32,11 @@ You can expect an `example.mp4` file containing muxed audio and video to be save
 ### `Membrane.MP4.Muxer.CMAF`
 For an example of muxing streams into CMAF format, refer to [`examples/muxer_cmaf.exs`](examples/muxer_cmaf.exs). CMAF requires a special sink, regular `Membrane.File.Sink` will not work correctly. Currently, Membrane Framework has only one sink capable of saving a CMAF stream - `Membrane.HTTPAdaptiveStream.Sink`.
 
+End-of-stream and graceful muxer termination flush pending samples in input
+order before output end-of-stream. A crash or process kill cannot flush samples
+held in memory. The final sample inherits its predecessor's duration; without
+a predecessor, its supplied duration is used, or 0 if none is available.
+
 To run the example, use the following command:
 ```bash
 elixir examples/muxer_cmaf.exs
