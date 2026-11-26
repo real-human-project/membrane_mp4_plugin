@@ -321,4 +321,11 @@ defmodule Membrane.MP4.Muxer.CMAF.TrackSamplesQueueTest do
     queue = Enum.reduce(samples, empty_video_queue(DurationRange.new(2)), &Queue.push_until_target(&2, &1, 0))
     assert Queue.last_sample(queue) == List.last(samples)
   end
+
+  describe "last_sample/1 should" do
+    test "return nil for a queue that never collected a sample" do
+      assert Queue.last_sample(%Queue{collectable?: false, target_samples: [], excess_samples: []}) ==
+               nil
+    end
+  end
 end
