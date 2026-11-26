@@ -297,4 +297,28 @@ defmodule Membrane.MP4.Muxer.CMAF.TrackSamplesQueueTest do
       assert queue.target_samples == [buf3]
     end
   end
+
+  test "force_push preserves order after target samples overflow while waiting for a keyframe" do
+    samples = Enum.map(0..4, &with_keyframe_buffer(dts: &1, duration: 1, keyframe?: &1 == 0))
+
+    queue =
+      samples
+      |> Enum.take(4)
+      |> Enum.reduce(empty_video_queue(DurationRange.new(2)), &Queue.push_until_target(&2, &1, 0))
+
+    assert Enum.map(queue.target_samples, & &1.dts) == [1, 0]
+    assert Enum.map(queue.excess_samples, & &1.dts) == [3, 2]
+    refute queue.collectable?
+
+    {output, queue} = queue |> Queue.force_push(List.last(samples)) |> Queue.drain_samples()
+
+    assert output == samples
+    assert Queue.empty?(queue)
+  end
+
+  test "last_sample returns the latest excess sample before collection" do
+    samples = Enum.map(0..3, &with_keyframe_buffer(dts: &1, duration: 1, keyframe?: &1 == 0))
+    queue = Enum.reduce(samples, empty_video_queue(DurationRange.new(2)), &Queue.push_until_target(&2, &1, 0))
+    assert Queue.last_sample(queue) == List.last(samples)
+  end
 end
