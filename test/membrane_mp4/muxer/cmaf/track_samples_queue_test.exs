@@ -316,6 +316,26 @@ defmodule Membrane.MP4.Muxer.CMAF.TrackSamplesQueueTest do
     assert Queue.empty?(queue)
   end
 
+  test "force_collect preserves excess samples across a stream format boundary" do
+    samples = Enum.map(0..4, &with_keyframe_buffer(dts: &1, duration: 1, keyframe?: &1 == 0))
+
+    queue =
+      samples
+      |> Enum.take(4)
+      |> Enum.reduce(empty_video_queue(DurationRange.new(2)), &Queue.push_until_target(&2, &1, 0))
+      |> Queue.force_push(List.last(samples))
+
+    {output, drained} = Queue.force_collect(queue, 4)
+    assert output == samples
+    assert Queue.empty?(drained)
+
+    {prefix, remainder} = Queue.force_collect(queue, 3)
+    {suffix, drained} = Queue.drain_samples(remainder)
+    assert prefix == Enum.take(samples, 4)
+    assert suffix == [List.last(samples)]
+    assert Queue.empty?(drained)
+  end
+
   test "last_sample returns the latest excess sample before collection" do
     samples = Enum.map(0..3, &with_keyframe_buffer(dts: &1, duration: 1, keyframe?: &1 == 0))
 
