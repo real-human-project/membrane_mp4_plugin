@@ -8,6 +8,7 @@ defmodule Membrane.MP4.Muxer.CMAF.IntegrationTest do
 
   alias Membrane.MP4.BufferLimiter
   alias Membrane.MP4.Container
+  alias Membrane.MP4.FixtureTimestampOffset
   alias Membrane.MP4.Muxer.CMAF.RequestMediaFinalizeSender
   alias Membrane.{Pad, Testing, Time}
 
@@ -65,15 +66,19 @@ defmodule Membrane.MP4.Muxer.CMAF.IntegrationTest do
       |> child(:audio_parser, %Membrane.AAC.Parser{out_encapsulation: :none, output_config: :esds}),
       child(:video_source, %Membrane.File.Source{location: "test/fixtures/in_video.h264"})
       |> child(:video_parser, %Membrane.H264.Parser{
-        generate_best_effort_timestamps: %{framerate: {30, 1}, add_dts_offest: false},
+        generate_best_effort_timestamps: %{framerate: {30, 1}, add_dts_offset: true},
         output_stream_structure: :avc1
       }),
       child(:cmaf, %Membrane.MP4.Muxer.CMAF{
         segment_min_duration: Time.seconds(2)
       })
       |> child(:sink, Membrane.Testing.Sink),
-      get_child(:audio_parser) |> get_child(:cmaf),
-      get_child(:video_parser) |> get_child(:cmaf)
+      get_child(:audio_parser)
+      |> child(:audio_timestamp_offset, FixtureTimestampOffset)
+      |> get_child(:cmaf),
+      get_child(:video_parser)
+      |> child(:video_timestamp_offset, FixtureTimestampOffset)
+      |> get_child(:cmaf)
     ]
 
     pipeline = Testing.Pipeline.start_link_supervised!(spec: structure)
@@ -114,9 +119,11 @@ defmodule Membrane.MP4.Muxer.CMAF.IntegrationTest do
       }),
       ###
       get_child(:video_parser)
+      |> child(:video_timestamp_offset, FixtureTimestampOffset)
       |> via_in(Pad.ref(:input, :video))
       |> get_child(:cmaf),
       get_child(:audio_parser)
+      |> child(:audio_timestamp_offset, FixtureTimestampOffset)
       |> via_in(Pad.ref(:input, :audio))
       |> get_child(:cmaf),
       ###
@@ -150,7 +157,6 @@ defmodule Membrane.MP4.Muxer.CMAF.IntegrationTest do
 
       assert_sink_buffer(pipeline, :video_sink, video_buffer)
 
-      # NOTE: due to 'add_dts_offset' the video is moved back by 500ms
       assert_in_delta audio_buffer.metadata.duration,
                       video_buffer.metadata.duration,
                       Membrane.Time.milliseconds(600)
@@ -431,13 +437,13 @@ defmodule Membrane.MP4.Muxer.CMAF.IntegrationTest do
 
         :video ->
           %Membrane.H264.Parser{
-            generate_best_effort_timestamps: %{framerate: {30, 1}},
+            generate_best_effort_timestamps: %{framerate: {30, 1}, add_dts_offset: true},
             output_stream_structure: :avc1
           }
 
         :video_hevc ->
           %Membrane.H265.Parser{
-            generate_best_effort_timestamps: %{framerate: {30, 1}},
+            generate_best_effort_timestamps: %{framerate: {30, 1}, add_dts_offset: true},
             output_stream_structure: :hvc1
           }
       end
@@ -448,6 +454,11 @@ defmodule Membrane.MP4.Muxer.CMAF.IntegrationTest do
     structure = [
       child(:file, %Membrane.File.Source{location: file})
       |> child(:parser, parser)
+      |> then(fn spec ->
+        if type == :audio,
+          do: spec,
+          else: spec |> child(:timestamp_offset, FixtureTimestampOffset)
+      end)
       |> child(:cmaf, %Membrane.MP4.Muxer.CMAF{
         segment_min_duration: segment_min_duration,
         chunk_target_duration: chunk_target_duration
