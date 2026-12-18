@@ -37,6 +37,10 @@ order before output end-of-stream. A crash or process kill cannot flush samples
 held in memory. The final sample inherits its predecessor's duration; without
 a predecessor, its supplied duration is used, or 0 if none is available.
 
+CMAF fragments preserve the input decode and presentation timelines: `tfdt`
+uses the segment's decoding timestamp, while `sidx` uses its presentation
+timestamp. Per-sample composition offsets (`PTS − DTS`) remain unchanged.
+
 To run the example, use the following command:
 ```bash
 elixir examples/muxer_cmaf.exs

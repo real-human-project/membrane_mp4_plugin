@@ -3,6 +3,8 @@ defmodule Membrane.MP4.Muxer.CMAF do
   Puts a payloaded stream into [Common Media Application Format](https://www.wowza.com/blog/what-is-cmaf),
   an MP4-based container commonly used in adaptive streaming over HTTP.
 
+  Input decode timestamps must be non-negative; negative values raise `ArgumentError`.
+
 
   ## Input/Output tracks matrix
   The basic muxer's functionality is to take a single media stream and put it into CMAF formatted track.
@@ -347,6 +349,11 @@ defmodule Membrane.MP4.Muxer.CMAF do
     # decoding deltas, and so is the implementation of sample table in this plugin.
     sample = %Buffer{sample | dts: Buffer.get_dts_or_pts(sample)}
 
+    if sample.dts < 0 do
+      raise ArgumentError,
+            "CMAF input decode timestamps must be non-negative, got: #{inspect(sample.dts)}"
+    end
+
     {sample, state} =
       state
       |> maybe_init_segment_timestamps(pad, sample)
@@ -611,7 +618,11 @@ defmodule Membrane.MP4.Muxer.CMAF do
           id: track_data.id,
           sequence_number: state.seq_nums[output_pad],
           timescale: timescale,
-          base_timestamp:
+          base_decoding_timestamp:
+            track_data.segment_decoding_timestamp
+            |> Helper.timescalify(timescale)
+            |> Ratio.trunc(),
+          base_presentation_timestamp:
             track_data.segment_presentation_timestamp
             |> Helper.timescalify(timescale)
             |> Ratio.trunc(),

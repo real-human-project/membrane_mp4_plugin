@@ -35,7 +35,7 @@ defmodule Membrane.MP4.MovieFragmentBox do
 
   @spec assemble(%{
           sequence_number: integer,
-          elapsed_time: integer,
+          base_decoding_timestamp: integer,
           timescale: integer,
           duration: integer,
           samples_table: [%{sample_size: integer, sample_flags: integer}]
@@ -79,7 +79,7 @@ defmodule Membrane.MP4.MovieFragmentBox do
               tfdt: %{
                 children: [],
                 fields: %{
-                  base_media_decode_time: config.base_timestamp,
+                  base_media_decode_time: config.base_decoding_timestamp,
                   flags: 0,
                   version: 1
                 }

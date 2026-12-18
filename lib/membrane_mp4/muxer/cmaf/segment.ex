@@ -5,7 +5,8 @@ defmodule Membrane.MP4.Muxer.CMAF.Segment do
   @spec serialize([
           %{
             sequence_number: integer,
-            base_timestamp: integer,
+            base_decoding_timestamp: integer,
+            base_presentation_timestamp: integer,
             timescale: integer,
             duration: integer,
             samples_table: [%{sample_size: integer, sample_flags: integer}],
@@ -25,7 +26,7 @@ defmodule Membrane.MP4.Muxer.CMAF.Segment do
 
         sidx_config =
           config
-          |> Map.take([:id, :base_timestamp, :timescale, :duration])
+          |> Map.take([:id, :base_presentation_timestamp, :timescale, :duration])
           |> Map.put(:referenced_size, byte_size(moof) + byte_size(mdat))
 
         sidx = SegmentIndexBox.assemble(sidx_config) |> Container.serialize!()

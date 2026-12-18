@@ -34,6 +34,22 @@ defmodule Membrane.MP4.Muxer.CMAF.EndOfStreamTest do
     end
   end
 
+  for count <- [1, 5] do
+    test "rejects negative initial DTS for #{count} samples ending in EOS" do
+      input_samples =
+        samples()
+        |> Enum.take(unquote(count))
+        |> Enum.map(fn sample ->
+          %Buffer{sample | dts: sample.dts - Time.seconds(1)}
+        end)
+
+      assert_raise ArgumentError, ~r/CMAF input decode timestamps must be non-negative/, fn ->
+        {ctx, state} = pending_video(input_samples)
+        CMAF.handle_end_of_stream(Pad.ref(:input, :video), ctx, state)
+      end
+    end
+  end
+
   test "EOS emits every pending video sample in input order" do
     {ctx, state} = pending_video()
     {actions, _state} = CMAF.handle_end_of_stream(Pad.ref(:input, :video), ctx, state)

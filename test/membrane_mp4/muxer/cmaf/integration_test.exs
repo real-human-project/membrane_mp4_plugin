@@ -173,6 +173,99 @@ defmodule Membrane.MP4.Muxer.CMAF.IntegrationTest do
     :ok = Testing.Pipeline.terminate(pipeline)
   end
 
+  for {initial_dts_ms, composition_offset_ms} <- [{1_000, 66}, {1_000, 0}, {0, 66}] do
+    test "preserves #{initial_dts_ms} ms initial DTS and #{composition_offset_ms} ms CTS across fragments and EOS" do
+      initial_dts_ms = unquote(initial_dts_ms)
+      composition_offset_ms = unquote(composition_offset_ms)
+
+      video =
+        for index <- 0..6 do
+          %Membrane.Buffer{
+            payload: <<index>>,
+            dts: Time.milliseconds(initial_dts_ms + index * 1_000),
+            pts: Time.milliseconds(initial_dts_ms + index * 1_000 + composition_offset_ms),
+            metadata: %{h264: %{key_frame?: rem(index, 2) == 0}}
+          }
+        end
+
+      video_format = %Membrane.H264{
+        stream_structure: {:avc1, <<1, 100, 0, 30, 255, 225, 0, 0, 1, 0, 0>>},
+        alignment: :au,
+        width: 320,
+        height: 240
+      }
+
+      spec = [
+        child(:video, %Testing.Source{stream_format: video_format, output: video})
+        |> via_in(Pad.ref(:input, :video))
+        |> child(:cmaf, %Membrane.MP4.Muxer.CMAF{segment_min_duration: Time.seconds(2)}),
+        child(:audio, %Membrane.File.Source{location: "test/fixtures/in_audio.aac"})
+        |> child(:aac, %Membrane.AAC.Parser{out_encapsulation: :none, output_config: :esds})
+        |> via_in(Pad.ref(:input, :audio))
+        |> get_child(:cmaf),
+        get_child(:cmaf) |> child(:sink, Testing.Sink)
+      ]
+
+      pipeline = Testing.Pipeline.start_link_supervised!(spec: spec)
+
+      decoded_samples =
+        for first_dts_ms <- Enum.map([0, 2_000, 4_000], &(&1 + initial_dts_ms)) do
+          assert_sink_buffer(pipeline, :sink, buffer)
+          {boxes, <<>>} = Container.parse!(buffer.payload)
+
+          sidx =
+            boxes
+            |> Keyword.get_values(:sidx)
+            |> Enum.find(&(&1.fields.reference_id == 1))
+            |> Map.fetch!(:fields)
+
+          traf =
+            boxes
+            |> Keyword.get_values(:moof)
+            |> Enum.map(& &1.children[:traf].children)
+            |> Enum.find(&(&1[:tfhd].fields.track_id == 1))
+
+          decode_base = traf[:tfdt].fields.base_media_decode_time
+          samples = traf[:trun].fields.samples
+          to_ms = fn timestamp -> timestamp * 1_000 / sidx.timescale end
+
+          assert to_ms.(decode_base) == first_dts_ms
+
+          assert_in_delta to_ms.(hd(samples).sample_composition_offset),
+                          composition_offset_ms,
+                          1_000 / sidx.timescale
+
+          assert_in_delta to_ms.(decode_base + hd(samples).sample_composition_offset),
+                          first_dts_ms + composition_offset_ms,
+                          1_000 / sidx.timescale
+
+          assert_in_delta to_ms.(sidx.earliest_presentation_time),
+                          first_dts_ms + composition_offset_ms,
+                          1_000 / sidx.timescale
+
+          {timestamps, _end_dts} =
+            Enum.map_reduce(samples, decode_base, fn sample, dts ->
+              {{to_ms.(dts), to_ms.(dts + sample.sample_composition_offset),
+                1_000 / sidx.timescale}, dts + sample.sample_duration}
+            end)
+
+          timestamps
+        end
+        |> List.flatten()
+
+      assert length(decoded_samples) == length(video)
+
+      for {{dts_ms, pts_ms, tick_ms}, index} <- Enum.zip(decoded_samples, 0..6) do
+        assert dts_ms == initial_dts_ms + index * 1_000
+        assert_in_delta pts_ms, initial_dts_ms + index * 1_000 + composition_offset_ms, tick_ms
+      end
+
+      assert_end_of_stream(pipeline, :sink)
+      refute_sink_buffer(pipeline, :sink, _buffer, 0)
+      :ok = Testing.Pipeline.terminate(pipeline)
+    end
+  end
+
   test "video partial segments" do
     pipeline =
       prepare_pipeline(:video,

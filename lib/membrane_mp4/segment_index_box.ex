@@ -12,7 +12,7 @@ defmodule Membrane.MP4.SegmentIndexBox do
 
   @spec assemble(%{
           id: non_neg_integer(),
-          base_timestamp: non_neg_integer(),
+          base_presentation_timestamp: non_neg_integer(),
           referenced_size: non_neg_integer(),
           timescale: non_neg_integer(),
           duration: non_neg_integer()
@@ -24,7 +24,7 @@ defmodule Membrane.MP4.SegmentIndexBox do
         fields: %{
           reference_id: config.id,
           timescale: config.timescale,
-          earliest_presentation_time: config.base_timestamp,
+          earliest_presentation_time: config.base_presentation_timestamp,
           first_offset: 0,
           flags: 0,
           reference_count: 1,
